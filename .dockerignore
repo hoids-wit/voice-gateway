@@ -1,0 +1,11 @@
+**
+!src/
+!tests/
+!Dockerfile
+
+**/bin/
+**/obj/
+**/.git/
+**/.github/
+**/*.user
+**/appsettings.*.Local.json
