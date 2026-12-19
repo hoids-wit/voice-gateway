@@ -1,0 +1,28 @@
+# .NET build artifacts
+bin/
+obj/
+artifacts/
+*.nupkg
+project.lock.json
+
+# IDE / editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Local secrets / machine-specific config (NEVER commit real values)
+appsettings.*.Local.json
+*.pfx
+*.key
+.env
+
+# Filled-in Kubernetes secrets (the .template is safe to commit; the real
+# secret.yaml is not). See deploy/README.md.
+deploy/secret.yaml
+deploy/*.secret.yaml
+
+# OS noise
+.DS_Store
+Thumbs.db

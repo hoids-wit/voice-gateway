@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!--
+    SignalR, MVC controllers, options binding, and HttpClient factory
+    (Microsoft.Extensions.Http) are all part of the ASP.NET Core shared
+    framework included by the Microsoft.NET.Sdk.Web SDK.
+  -->
+
+  <ItemGroup>
+    <!-- Azure AI Speech SDK: streaming STT (SpeechRecognizer) + TTS (SpeechSynthesizer). -->
+    <PackageReference Include="Microsoft.CognitiveServices.Speech" Version="1.46.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Expose internal members (e.g. test-only token registration) to the test project. -->
+    <InternalsVisibleTo Include="VoiceGateway.Tests" />
+  </ItemGroup>
+
+</Project>
