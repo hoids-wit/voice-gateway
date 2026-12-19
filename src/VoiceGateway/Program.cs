@@ -47,6 +47,7 @@ builder.Services.AddSingleton<ITelephonyProvider>(sp =>
 // ---------------------------------------------------------------------------
 builder.Services.AddSignalR();
 builder.Services.AddControllers();
+builder.Services.AddHealthChecks();
 
 // Azure-backed services: streaming STT/TTS (Azure AI Speech SDK) and
 // streaming chat completions (Azure OpenAI REST/SSE).
