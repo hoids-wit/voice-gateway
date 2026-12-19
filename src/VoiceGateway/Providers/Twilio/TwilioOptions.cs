@@ -21,13 +21,13 @@ public class TwilioOptions
 
     /// <summary>
     /// Public https base URL Twilio reaches for TwiML, e.g.
-    /// "https://voice-gateway.petecca.com".
+    /// "https://voice.example.com".
     /// </summary>
     public string PublicBaseUrl { get; set; } = string.Empty;
 
     /// <summary>
     /// wss:// URL Twilio connects to for Media Streams, e.g.
-    /// "wss://voice-gateway.petecca.com/twilio/media". When empty it is
+    /// "wss://voice.example.com/twilio/media". When empty it is
     /// derived from <see cref="PublicBaseUrl"/> (https -> wss, http -> ws,
     /// path "/twilio/media" appended).
     /// </summary>

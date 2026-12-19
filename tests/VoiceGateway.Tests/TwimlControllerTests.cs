@@ -39,7 +39,7 @@ public class TwimlControllerTests
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
         context.Request.Scheme = "https";
-        context.Request.Host = new HostString("voice-gateway.petecca.com");
+        context.Request.Host = new HostString("voice.example.com");
         context.Request.Path = "/api/twiml/voice";
 
         // Form body (Twilio posts application/x-www-form-urlencoded).
@@ -65,7 +65,7 @@ public class TwimlControllerTests
 
     private static TwilioOptions ConfiguredOptions(
         string? mediaStreamUrl = null,
-        string? publicBaseUrl = "https://voice-gateway.petecca.com") =>
+        string? publicBaseUrl = "https://voice.example.com") =>
         new()
         {
             AuthToken = AuthToken,
@@ -86,7 +86,7 @@ public class TwimlControllerTests
         Assert.Contains("<Response>", xml);
         Assert.Contains("<Connect>", xml);
         Assert.Contains("<Stream", xml);
-        Assert.Contains("wss://voice-gateway.petecca.com/twilio/media", xml);
+        Assert.Contains("wss://voice.example.com/twilio/media", xml);
         Assert.Contains("</Response>", xml);
     }
 
@@ -94,12 +94,12 @@ public class TwimlControllerTests
     public async Task Voice_UsesExplicitMediaStreamUrlWhenConfigured()
     {
         var controller = CreateController(
-            ConfiguredOptions(mediaStreamUrl: "wss://voice.example.com/custom/media"));
+            ConfiguredOptions(mediaStreamUrl: "wss://custom.example.org/custom/media"));
 
         var result = Assert.IsType<ContentResult>(await controller.Voice(default));
 
-        Assert.Contains("wss://voice.example.com/custom/media", result.Content);
-        Assert.DoesNotContain("voice-gateway.petecca.com", result.Content);
+        Assert.Contains("wss://custom.example.org/custom/media", result.Content);
+        Assert.DoesNotContain("voice.example.com", result.Content);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class TwimlControllerTests
         Assert.Equal("Response", document.Root!.Name.LocalName);
 
         var stream = document.Root.Element("Connect")!.Element("Stream")!;
-        Assert.Equal("wss://voice-gateway.petecca.com/twilio/media",
+        Assert.Equal("wss://voice.example.com/twilio/media",
             stream.Attribute("url")!.Value);
     }
 
@@ -206,7 +206,7 @@ public class TwimlControllerTests
         var result = Assert.IsType<ContentResult>(await controller.Voice(default));
 
         // No CallSid / no token: falls back to the plain media stream URL.
-        Assert.Contains("wss://voice-gateway.petecca.com/twilio/media", result.Content);
+        Assert.Contains("wss://voice.example.com/twilio/media", result.Content);
         Assert.DoesNotContain("token=", result.Content);
     }
 
