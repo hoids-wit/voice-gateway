@@ -111,8 +111,8 @@ public class TelephonyProviderRegistrationTests
     }
 
     [Theory]
-    [InlineData("https://voice-gateway.petecca.com", "wss://voice-gateway.petecca.com/twilio/media")]
-    [InlineData("https://voice-gateway.petecca.com/", "wss://voice-gateway.petecca.com/twilio/media")]
+    [InlineData("https://voice.example.com", "wss://voice.example.com/twilio/media")]
+    [InlineData("https://voice.example.com/", "wss://voice.example.com/twilio/media")]
     [InlineData("http://localhost:8080", "ws://localhost:8080/twilio/media")]
     public void TwilioOptions_DerivesMediaStreamUrlFromPublicBaseUrl(string publicBaseUrl, string expected)
     {
@@ -126,7 +126,7 @@ public class TelephonyProviderRegistrationTests
     {
         var options = new TwilioOptions
         {
-            PublicBaseUrl = "https://voice-gateway.petecca.com",
+            PublicBaseUrl = "https://voice.example.com",
             MediaStreamUrl = "wss://example.com/custom/media",
         };
 

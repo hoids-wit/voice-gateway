@@ -20,7 +20,7 @@ namespace VoiceGateway.Controllers;
 /// <code>
 /// &lt;Response&gt;
 ///   &lt;Connect&gt;
-///     &lt;Stream url="wss://voice-gateway.petecca.com/twilio/media?callSid=CA...&amp;token=..." /&gt;
+///     &lt;Stream url="wss://voice.example.com/twilio/media?callSid=CA...&amp;token=..." /&gt;
 ///   &lt;/Connect&gt;
 /// &lt;/Response&gt;
 /// </code>
@@ -119,9 +119,9 @@ public class TwimlController : ControllerBase
     }
 
     /// <summary>
-    /// Reconstructs the full URL Twilio signed. Behind a reverse proxy
-    /// (bunkerweb) the internal scheme/host differ from what Twilio saw, so
-    /// prefer X-Forwarded-Proto / X-Forwarded-Host when present.
+    /// Reconstructs the full URL Twilio signed. Behind a reverse proxy the
+    /// internal scheme/host differ from what Twilio saw, so prefer
+    /// X-Forwarded-Proto / X-Forwarded-Host when present.
     /// </summary>
     private string BuildRequestUrl()
     {

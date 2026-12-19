@@ -20,7 +20,7 @@ public class AzureOptions
 
     /// <summary>
     /// Azure OpenAI chat completions endpoint, e.g.
-    /// https://peteccahome-aifoundry-resource.cognitiveservices.azure.com/openai/deployments/gpt-6-luna/chat/completions?api-version=2024-10-21
+    /// https://&lt;your-resource&gt;.openai.azure.com/openai/deployments/&lt;deployment&gt;/chat/completions?api-version=2024-10-21
     /// </summary>
     public string OpenAIEndpoint { get; set; } = string.Empty;
 

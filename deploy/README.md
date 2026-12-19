@@ -1,84 +1,87 @@
-# Voice Gateway — Deployment Guide (Public Cluster)
+# Voice Gateway — Deployment Guide
 
-This deploys the voice gateway to the **public cluster** (`servarr` namespace),
-fronted by **bunkerweb** for TLS + WebSocket proxying.
+This deploys the voice gateway to a Kubernetes cluster reachable by Twilio
+over HTTPS/WSS.
 
-## Why public cluster
+## Why the gateway must be publicly reachable
 
-Twilio Media Streams requires Twilio to connect *to* your gateway (the
-`<Connect><Stream>` TwiML verb makes Twilio the WebSocket client). A cluster
-with no inbound path can't serve that. The public cluster + bunkerweb gives
-Twilio a reachable `https://`/`wss://` endpoint without exposing the gateway
-pod directly.
+Twilio Media Streams requires Twilio to connect *to* your gateway: the
+`<Connect><Stream>` TwiML verb makes Twilio the WebSocket client, which then
+dials your `wss://` URL. A cluster with no inbound path cannot serve that.
+You need *something* publicly reachable — either the gateway itself or a
+reverse proxy in front of it. The gateway pod itself should stay on a
+ClusterIP service and never be exposed directly.
 
 ## Pieces
 
 | File | Purpose |
 |------|---------|
-| `secret.yaml.template` | K8s Secret with Azure + Twilio credentials (fill in, rename to `secret.yaml`, apply) |
-| `values.yaml` | Helm values for the gateway (ClusterIP service, health probes, env config) |
-| `bunkerweb-vhost.md` | bunkerweb vhost config (TLS, WebSocket proxy, raised timeouts) |
+| `secret.yaml.template` | Kubernetes Secret with Azure + Twilio credentials (fill in the `<FILL-IN>` values, rename to `secret.yaml`, apply) |
+
+Everything else (Deployment, Service, ingress) is up to your cluster's
+conventions — the only hard requirements are:
+
+- The gateway listens on port **8080** (Kestrel, see `appsettings.json`)
+- Health probes: `GET /healthz`
+- Twilio must reach two paths over the public URL:
+  - `POST /api/twiml/voice` — TwiML webhook (short request)
+  - `GET /api/twilio/media` — Media Streams WebSocket (long-lived)
 
 ## Steps
 
 ### 1. Build & push the image
 
-Push to GitHub — the Actions workflow (`.github/workflows/publish.yml`)
-builds and publishes to `ghcr.io/hoids-wit/voice-gateway:latest`.
-
-```
-git add -A && git commit -m "voice gateway" && git push
-```
-
-Watch the Actions run; confirm the image appears in the repo's Packages.
+The GitHub Actions workflow (`.github/workflows/publish.yml`) builds and
+publishes to `ghcr.io/<owner>/voice-gateway` when tests pass. Point your
+deployment at that image.
 
 ### 2. Create the secret
 
 ```
 cp deploy/secret.yaml.template deploy/secret.yaml
 # Edit deploy/secret.yaml — fill in the <FILL-IN> values
-kubectl apply -f deploy/secret.yaml -n servarr
+kubectl apply -f deploy/secret.yaml
 ```
 
 `secret.yaml` is gitignored — never commit it.
 
-### 3. Deploy the gateway
+The gateway reads the secret via environment variables using the .NET
+double-underscore convention (`Azure__SpeechKey`, `Twilio__AuthToken`, etc.).
+Wire the secret into your Deployment with `envFrom` / `secretRef`.
 
-If your cluster-files repo uses the shared `common` chart:
+### 3. Required configuration
 
-```
-helm upgrade --install voice-gateway ./charts/common \
-  -f deploy/values.yaml -n servarr
-```
+| Env var | Example | Notes |
+|---------|---------|-------|
+| `Telephony__Provider` | `twilio` | Selects the telephony provider |
+| `Azure__SpeechKey` | *(secret)* | Azure AI Speech key |
+| `Azure__SpeechRegion` | `eastus` | Speech resource region |
+| `Azure__OpenAIEndpoint` | `https://<resource>.openai.azure.com/` | Azure OpenAI endpoint |
+| `Azure__OpenAIKey` | *(secret)* | Azure OpenAI key |
+| `Azure__OpenAIDeployment` | `gpt-6-luna` | Your chat deployment name |
+| `Twilio__AccountSid` | *(secret)* | Twilio Account SID |
+| `Twilio__AuthToken` | *(secret)* | Twilio Auth Token |
+| `Twilio__PhoneNumber` | `+15551234567` | Your Twilio number (E.164) |
+| `Twilio__PublicBaseUrl` | `https://voice.example.com` | Public URL Twilio reaches |
 
-Or merge the `voice-gateway` app entry from `values.yaml` into your existing
-cluster-files `values.yaml` and deploy as usual.
+### 4. Reverse proxy considerations
 
-Verify:
-```
-kubectl get pods -n servarr -l app=voice-gateway
-kubectl logs -n servarr deploy/voice-gateway --tail=50
-```
+If you put the gateway behind a reverse proxy (nginx, Traefik, etc.):
 
-### 4. Configure bunkerweb
+- **Raise the WebSocket read timeout.** The default nginx
+  `proxy_read_timeout` is 60s, which will kill an in-progress call.
+  Media Streams connections are long-lived; raise it to cover your longest
+  expected call (e.g. 300s).
+- **Disable buffering** on the media WebSocket location
+  (`proxy_buffering off`) so audio streams without latency.
+- **Forward `X-Forwarded-Proto` / `X-Forwarded-Host`.** The gateway uses
+  these to reconstruct the URL Twilio signed when validating the TwiML
+  webhook signature.
 
-Follow `bunkerweb-vhost.md`:
-- Add vhost `voice-gateway.petecca.com` (HTTPS, ACME cert)
-- Proxy `/` -> `http://voice-gateway.servarr.svc.cluster.local:8080`
-- **Raise `proxy_read_timeout` to 300s** for the `/api/twilio/media` WebSocket
-- Disable buffering on the media location
+### 5. Test
 
-### 5. Point Twilio at the gateway
+Trigger a call (via the Twilio REST API, or your own tooling). Confirm:
 
-In the gateway code, the TwiML URL is `{PublicBaseUrl}/api/twiml/voice` and the
-Media Stream URL is derived as `wss://{host}/api/twilio/media`. Both are driven
-by `Twilio__PublicBaseUrl` in the secret/values — no separate Twilio console
-config needed (the gateway sets the URL when it starts each call).
-
-### 6. Test
-
-Trigger a call (once the Open WebUI function is wired, or via the Twilio REST
-API directly). Confirm:
 - Call connects
 - Audio streams both ways
 - Transcript appears
@@ -88,8 +91,10 @@ API directly). Confirm:
 
 | Symptom | Likely cause |
 |---------|--------------|
-| Call connects then drops instantly | bunkerweb `proxy_read_timeout` too low (default 60s) — raise it |
-| No audio, one-way | WebSocket buffering — set `proxy_buffering off` on media location |
-| Twilio can't reach gateway | DNS for `voice-gateway.petecca.com` not pointing at bunkerweb, or firewall |
-| 500 from /api/twiml/voice | `Twilio__PublicBaseUrl` or `MediaStreamUrl` empty in secret |
-| STT/TTS errors | Azure Speech key/region wrong in secret |
+| Call connects then drops instantly | Proxy `proxy_read_timeout` too low (default 60s) — raise it |
+| No audio, one-way | WebSocket buffering — disable buffering on the media location |
+| Twilio can't reach gateway | DNS not pointing at your proxy, or firewall |
+| 403 from /api/twiml/voice | Signature validation failed — check `X-Forwarded-Proto`/`Host` forwarding, or a wrong Auth Token |
+| 401 on the media WebSocket | One-time token mismatch — the call was not placed through this gateway instance |
+| 500 from /api/twiml/voice | `Twilio:PublicBaseUrl` or `MediaStreamUrl` empty in the secret |
+| STT/TTS errors | Azure Speech key/region wrong in the secret |
