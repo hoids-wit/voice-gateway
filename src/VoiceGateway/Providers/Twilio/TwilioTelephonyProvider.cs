@@ -15,7 +15,7 @@ namespace VoiceGateway.Providers.Twilio;
 ///
 /// Outbound calls are placed through the Twilio REST API with a TwiML URL
 /// that answers the call and opens a <c>&lt;Connect&gt;&lt;Stream&gt;</c> to this
-/// gateway's WebSocket endpoint (see TwilioMediaController). Twilio then
+/// gateway's WebSocket endpoint in Program.cs. Twilio then
 /// connects back and streams bidirectional audio:
 ///
 ///   inbound : Twilio -> WebSocket -> TwilioMediaStreamHandler -> events
@@ -52,11 +52,8 @@ public class TwilioTelephonyProvider : ITelephonyProvider
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _sendLocks = new();
 
     /// <summary>
-    /// One-time media-stream tokens, keyed by call SID. Generated when a call
-    /// is placed and embedded in the Media Streams URL so the gateway can
-    /// authenticate Twilio's inbound WebSocket (Twilio sends no auth of its
-    /// own on Media Streams). Consumed on first use; unknown/expired tokens
-    /// are rejected.
+    /// Pending tokens keyed by call SID. The TwiML response passes each
+    /// token as a stream parameter so it stays out of the URL.
     /// </summary>
     private readonly ConcurrentDictionary<string, string> _mediaTokens = new();
 
@@ -116,10 +113,7 @@ public class TwilioTelephonyProvider : ITelephonyProvider
 
         var callSid = sidElement.GetString()!;
 
-        // Generate a one-time token for the Media Streams WebSocket and store
-        // it keyed by call SID. The token is embedded in the Stream URL by the
-        // TwiML controller so the gateway can authenticate Twilio's inbound
-        // connection (Twilio adds no auth to Media Streams itself).
+        // The handler checks this token in the start frame.
         var mediaToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         _mediaTokens[callSid] = mediaToken;
 
@@ -278,8 +272,8 @@ public class TwilioTelephonyProvider : ITelephonyProvider
         var json = JsonSerializer.Serialize(new
         {
             @event = "media",
-            stream = streamSid,
-            media = Convert.ToBase64String(muLaw),
+            streamSid,
+            media = new { payload = Convert.ToBase64String(muLaw) },
         });
 
         var sendLock = _sendLocks.GetOrAdd(callId, _ => new SemaphoreSlim(1, 1));
@@ -356,13 +350,11 @@ public class TwilioTelephonyProvider : ITelephonyProvider
     /// re-raised as this provider's events.
     /// </summary>
     /// <param name="socket">The accepted WebSocket.</param>
-    /// <param name="callSid">Call SID from the query string, when present.</param>
+    /// <param name="callSid">Optional call ID. The normal route passes null.</param>
     /// <param name="ct">Cancellation token for the stream.</param>
     /// <remarks>
-    /// The caller is responsible for authenticating the connection via
-    /// <see cref="ValidateMediaToken"/> BEFORE accepting the WebSocket (the
-    /// media endpoint in Program.cs does this at handshake time). This method
-    /// assumes the connection is already authorized.
+    /// The handler checks the per-call token in the start message.
+    /// This check is separate from validating Twilio's HTTP upgrade signature.
     /// </remarks>
     public async Task HandleMediaStreamAsync(
         WebSocket socket,
