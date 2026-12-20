@@ -19,6 +19,7 @@ builder.Services.Configure<AzureOptions>(builder.Configuration.GetSection("Azure
 builder.Services.Configure<AcsOptions>(builder.Configuration.GetSection("Acs"));
 builder.Services.Configure<TwilioOptions>(builder.Configuration.GetSection("Twilio"));
 builder.Services.Configure<TelephonyOptions>(builder.Configuration.GetSection("Telephony"));
+builder.Services.Configure<ControlApiOptions>(builder.Configuration.GetSection("ControlApi"));
 
 // ---------------------------------------------------------------------------
 // Telephony provider selection
@@ -79,7 +80,7 @@ app.UseWebSockets();
 // ---------------------------------------------------------------------------
 // Endpoint mapping
 // ---------------------------------------------------------------------------
-app.MapControllers();               // AcsEventsController, TwimlController, TwilioMediaController
+app.MapControllers();               // AcsEventsController, TwimlController, TwilioMediaController, CallsController
 app.MapHub<CallHub>("/callhub");    // SignalR hub for call audio streaming
 app.MapHealthChecks("/healthz");    // Liveness probe for Kubernetes
 
