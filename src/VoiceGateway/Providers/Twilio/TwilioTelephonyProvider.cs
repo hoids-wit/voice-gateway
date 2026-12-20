@@ -140,26 +140,40 @@ public class TwilioTelephonyProvider : ITelephonyProvider
     }
 
     /// <summary>
-    /// Validates the one-time media-stream token presented by an inbound
-    /// Media Streams WebSocket. The token must match the one generated when
-    /// the call was placed and must not have been consumed yet. On success the
-    /// token is consumed (single use). Returns false for unknown calls, wrong
-    /// tokens, or replayed tokens.
+    /// Returns the one-time media-stream token for a call, for embedding as a
+    /// TwiML <c>&lt;Parameter&gt;</c> on the <c>&lt;Stream&gt;</c> element.
+    /// Returns null when the call has no pending token (already consumed or
+    /// unknown).
+    /// </summary>
+    /// <remarks>
+    /// Twilio Media Streams does NOT support query strings on the <c>&lt;Stream&gt;</c>
+    /// URL (error 31920: the query params are stripped during the WebSocket
+    /// handshake). Custom values must ride as <c>&lt;Parameter&gt;</c> elements,
+    /// which Twilio delivers in the 'start' frame's <c>customParameters</c>.
+    /// </remarks>
+    internal string? GetMediaToken(string callSid) =>
+        _mediaTokens.TryGetValue(callSid, out var token) ? token : null;
+
+    /// <summary>
+    /// Validates the one-time media-stream token presented by Twilio in the
+    /// 'start' frame's <c>customParameters</c>. The token must match the one
+    /// issued when the call was placed and must not have been consumed yet.
+    /// On success the token is consumed (single use). Returns false for
+    /// unknown calls, wrong tokens, or replayed tokens.
     /// </summary>
     public bool ValidateMediaToken(string callSid, string? presentedToken)
     {
         if (string.IsNullOrWhiteSpace(callSid) || string.IsNullOrWhiteSpace(presentedToken))
         {
             _logger.LogWarning(
-                "Media stream connection rejected: missing callSid or token.");
+                "Media stream rejected: missing callSid or token in start customParameters.");
             return false;
         }
 
         if (!_mediaTokens.TryGetValue(callSid, out var expected))
         {
             _logger.LogWarning(
-                "Media stream connection rejected: no pending token for call {CallSid}.",
-                callSid);
+                "Media stream rejected: no pending token for call {CallSid}.", callSid);
             return false;
         }
 
@@ -169,36 +183,13 @@ public class TwilioTelephonyProvider : ITelephonyProvider
         if (!CryptographicOperations.FixedTimeEquals(expectedBytes, presentedBytes))
         {
             _logger.LogWarning(
-                "Media stream connection rejected: token mismatch for call {CallSid}.",
-                callSid);
+                "Media stream rejected: token mismatch for call {CallSid}.", callSid);
             return false;
         }
 
         _mediaTokens.TryRemove(callSid, out _);
         _logger.LogDebug("Media stream token validated for call {CallSid}.", callSid);
         return true;
-    }
-
-    /// <summary>
-    /// Builds the authenticated Media Streams URL for a call, appending the
-    /// one-time token as a query parameter. Returns null when the call has no
-    /// pending token (already consumed or unknown).
-    /// </summary>
-    internal string? BuildAuthenticatedMediaUrl(string callSid)
-    {
-        var baseUrl = _options.ResolveMediaStreamUrl();
-        if (string.IsNullOrWhiteSpace(baseUrl))
-        {
-            return null;
-        }
-
-        if (!_mediaTokens.TryGetValue(callSid, out var token))
-        {
-            return null;
-        }
-
-        var separator = baseUrl.Contains('?') ? "&" : "?";
-        return $"{baseUrl}{separator}callSid={Uri.EscapeDataString(callSid)}&token={Uri.EscapeDataString(token)}";
     }
 
     /// <inheritdoc />

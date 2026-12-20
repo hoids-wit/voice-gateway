@@ -175,7 +175,7 @@ public class TwimlControllerTests
     // -----------------------------------------------------------------------
 
     [Fact]
-    public async Task Voice_EmbedsOneTimeTokenWhenCallSidKnown()
+    public async Task Voice_EmbedsOneTimeTokenAsParameterWhenCallSidKnown()
     {
         var options = ConfiguredOptions();
         var provider = new TwilioTelephonyProvider(
@@ -192,9 +192,21 @@ public class TwimlControllerTests
 
         var result = Assert.IsType<ContentResult>(await controller.Voice(default));
 
-        // The Stream URL must carry both the callSid and the one-time token.
-        Assert.Contains($"callSid={callSid}", result.Content);
-        Assert.Contains("token=test-token-abc", result.Content);
+        // Twilio Media Streams strips query strings from the <Stream> URL
+        // (error 31920), so the token must ride as a nested <Parameter>,
+        // NOT as a query-string parameter.
+        var document = System.Xml.Linq.XDocument.Parse(result.Content!);
+        var stream = document.Root!.Element("Connect")!.Element("Stream")!;
+
+        // The URL itself must be clean (no query string).
+        var url = stream.Attribute("url")!.Value;
+        Assert.DoesNotContain("?", url);
+        Assert.DoesNotContain("token=", url);
+
+        // The token must be present as a <Parameter name="token" value="..."/>.
+        var parameter = stream.Elements("Parameter").Single();
+        Assert.Equal("token", parameter.Attribute("name")!.Value);
+        Assert.Equal("test-token-abc", parameter.Attribute("value")!.Value);
     }
 
     [Fact]
@@ -205,8 +217,9 @@ public class TwimlControllerTests
 
         var result = Assert.IsType<ContentResult>(await controller.Voice(default));
 
-        // No CallSid / no token: falls back to the plain media stream URL.
+        // No CallSid / no token: plain media stream URL, no <Parameter>.
         Assert.Contains("wss://voice.example.com/twilio/media", result.Content);
+        Assert.DoesNotContain("<Parameter", result.Content);
         Assert.DoesNotContain("token=", result.Content);
     }
 
