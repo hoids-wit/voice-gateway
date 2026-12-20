@@ -31,23 +31,12 @@ public class TwilioMediaController : ControllerBase
         _logger = logger;
     }
 
-    /// <summary>
-    /// GET /api/twilio/media - WebSocket endpoint for Twilio Media Streams.
-    ///
-    /// Kept as a thin marker/documentation endpoint; the actual WebSocket
-    /// upgrade is performed by the middleware mapped in Program.cs because
-    /// MVC controller actions cannot perform WebSocket handshakes. A plain
-    /// GET here returns 400 with guidance.
-    /// </summary>
-    [HttpGet("media")]
-    [ApiExplorerSettings(IgnoreApi = true)]
-    public IActionResult Media()
-    {
-        _logger.LogWarning(
-            "Plain HTTP GET on the media WebSocket endpoint; Twilio must connect with a WebSocket upgrade.");
-        return BadRequest(
-            "This endpoint requires a WebSocket connection (Twilio Media Streams).");
-    }
+    // NOTE: there is deliberately NO [HttpGet("media")] action here. The
+    // WebSocket endpoint at /api/twilio/media (and /twilio/media) is owned by
+    // the minimal-API mapping in Program.cs (MapTwilioMediaStream), because
+    // MVC controller actions cannot perform WebSocket handshakes. A controller
+    // action on the same path would collide with that mapping and cause
+    // ambiguous-route / 500 behavior for plain GETs.
 
     /// <summary>
     /// The WebSocket URL Twilio should connect to (from TwilioOptions).
