@@ -10,20 +10,8 @@ namespace VoiceGateway.Controllers;
 /// TWILIO-SPECIFIC: serves the TwiML document Twilio fetches when a call is
 /// placed (the 'Url' parameter of the Calls API). Mounted at '/api/twiml'.
 ///
-/// Security: this endpoint validates Twilio's request signature
-/// (X-Twilio-Signature) so only genuine Twilio requests are answered, and it
-/// embeds a one-time media-stream token in the <c>&lt;Stream&gt;</c> URL so
-/// the gateway can authenticate Twilio's inbound Media Streams WebSocket
-/// (Twilio adds no auth to Media Streams itself).
-///
-/// The response answers the call and connects a bidirectional Media Stream:
-/// <code>
-/// &lt;Response&gt;
-///   &lt;Connect&gt;
-///     &lt;Stream url="wss://voice.example.com/twilio/media?callSid=CA...&amp;token=..." /&gt;
-///   &lt;/Connect&gt;
-/// &lt;/Response&gt;
-/// </code>
+/// Checks the Twilio webhook signature and, for a known outbound call,
+/// passes the pending media token as a nested Stream parameter.
 /// </summary>
 [ApiController]
 [Route("api/twiml")]
