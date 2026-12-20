@@ -44,7 +44,7 @@ public class LegalPagesController : ControllerBase
 </head>
 <body>
   <h1>Privacy Policy</h1>
-  <p><strong>Petecca Home Voice Gateway</strong> (a sole proprietorship of Nik
+  <p><strong>Petecca Home Voice Gateway</strong> (a sole proprietorship of Niklis
   Petecca, &ldquo;we&rdquo;, &ldquo;us&rdquo;). Last updated: December 20, 2026.</p>
 
   <nav aria-label="Related legal information">
@@ -124,7 +124,7 @@ public class LegalPagesController : ControllerBase
   limits of our systems and service providers.</p>
 
   <h2>Contact</h2>
-  <p>For questions, privacy requests or help, contact Nik Petecca, the
+  <p>For questions, privacy requests or help, contact Niklis Petecca, the
   operator of Petecca Home Voice Gateway, at
   <a href="mailto:niklis.petecca@gmail.com">niklis.petecca@gmail.com</a>.
   For SMS help, you may also reply HELP to the sending number.</p>
@@ -152,7 +152,7 @@ public class LegalPagesController : ControllerBase
 </head>
 <body>
   <h1>Terms &amp; Conditions</h1>
-  <p><strong>Petecca Home Voice Gateway</strong> (a sole proprietorship of Nik
+  <p><strong>Petecca Home Voice Gateway</strong> (a sole proprietorship of Niklis
   Petecca). Last updated: December 20, 2026.</p>
 
   <nav aria-label="Related legal information">
@@ -199,7 +199,7 @@ public class LegalPagesController : ControllerBase
   calls.</p>
 
   <h2>Contact</h2>
-  <p>Questions about these terms or help with the service: contact Nik
+  <p>Questions about these terms or help with the service: contact Niklis
   Petecca, the operator of Petecca Home Voice Gateway, at
   <a href="mailto:niklis.petecca@gmail.com">niklis.petecca@gmail.com</a>.</p>
 
