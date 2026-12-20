@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
+using VoiceGateway;
 using VoiceGateway.Abstractions;
 using VoiceGateway.Hubs;
 using VoiceGateway.Models;
@@ -50,6 +51,15 @@ builder.Services.AddSignalR();
 builder.Services.AddControllers();
 builder.Services.AddHealthChecks();
 
+// OpenAPI document generation (.NET 10 built-in). Served at /openapi/v1.json
+// so the control API can be consumed by tooling (e.g. Open WebUI tool import).
+// The transformer adds a bearer security scheme so consumers know the control
+// API expects 'Authorization: Bearer <key>'.
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+});
+
 // Azure-backed services: streaming STT/TTS (Azure AI Speech SDK) and
 // streaming chat completions (Azure OpenAI REST/SSE).
 builder.Services.AddSingleton<ISpeechService, AzureSpeechService>();
@@ -83,6 +93,9 @@ app.UseWebSockets();
 app.MapControllers();               // AcsEventsController, TwimlController, TwilioMediaController, CallsController
 app.MapHub<CallHub>("/callhub");    // SignalR hub for call audio streaming
 app.MapHealthChecks("/healthz");    // Liveness probe for Kubernetes
+
+// OpenAPI document (the control API surface). Served at /openapi/v1.json.
+app.MapOpenApi();
 
 // Twilio Media Streams WebSocket endpoint. Twilio connects here when the
 // TwiML <Connect><Stream> executes. Both '/twilio/media' (the path derived

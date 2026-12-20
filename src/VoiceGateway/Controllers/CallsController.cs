@@ -22,6 +22,7 @@ namespace VoiceGateway.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/calls")]
+[Tags("calls")]
 public class CallsController : ControllerBase
 {
     private static readonly Regex E164 = new("^\\+[1-9]\\d{1,14}$", RegexOptions.Compiled);
