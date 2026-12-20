@@ -230,6 +230,17 @@ public class TranscriptAndSmsTests
             await Task.CompletedTask;
             yield return reply;
         }
+
+        public async IAsyncEnumerable<string> StreamChatCompletionAsync(
+            string userText,
+            IReadOnlyList<ChatMessage>? history,
+            string? systemPrompt,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            var reply = _replies.Count > 0 ? _replies.Dequeue() : string.Empty;
+            await Task.CompletedTask;
+            yield return reply;
+        }
     }
 
     // -----------------------------------------------------------------------

@@ -44,17 +44,24 @@ public class AzureOpenAIService : ILlmService
     public IAsyncEnumerable<string> StreamChatCompletionAsync(
         string userText,
         CancellationToken cancellationToken = default)
-        => StreamChatCompletionAsync(userText, history: null, cancellationToken);
+        => StreamChatCompletionAsync(userText, history: null, systemPrompt: null, cancellationToken);
+
+    public IAsyncEnumerable<string> StreamChatCompletionAsync(
+        string userText,
+        IReadOnlyList<ChatMessage>? history,
+        CancellationToken cancellationToken = default)
+        => StreamChatCompletionAsync(userText, history, systemPrompt: null, cancellationToken);
 
     public async IAsyncEnumerable<string> StreamChatCompletionAsync(
         string userText,
         IReadOnlyList<ChatMessage>? history,
+        string? systemPrompt,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(userText);
         ValidateConfiguration();
 
-        using var request = BuildRequest(userText, history);
+        using var request = BuildRequest(userText, history, systemPrompt);
         var client = _httpClientFactory.CreateClient(nameof(AzureOpenAIService));
 
         using var response = await client
@@ -80,13 +87,22 @@ public class AzureOpenAIService : ILlmService
     // Request construction
     // -----------------------------------------------------------------------
 
-    private HttpRequestMessage BuildRequest(string userText, IReadOnlyList<ChatMessage>? history)
+    private HttpRequestMessage BuildRequest(
+        string userText,
+        IReadOnlyList<ChatMessage>? history,
+        string? systemPrompt = null)
     {
         var url = BuildEndpointUrl();
 
+        // Replace semantics: a caller-supplied prompt REPLACES the built-in
+        // voice-assistant prompt for this call; it never combines with it.
+        var effectivePrompt = string.IsNullOrWhiteSpace(systemPrompt)
+            ? VoiceAssistantSystemPrompt
+            : systemPrompt;
+
         var messages = new List<JsonObject>
         {
-            new() { ["role"] = "system", ["content"] = VoiceAssistantSystemPrompt },
+            new() { ["role"] = "system", ["content"] = effectivePrompt },
         };
 
         if (history is not null)

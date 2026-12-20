@@ -116,3 +116,7 @@ docker run -p 8080:8080 voice-gateway
 - The gateway must be reachable by Twilio over HTTPS/WSS — see
   `deploy/README.md` for reverse-proxy requirements (WebSocket timeouts,
   buffering, `X-Forwarded-*` headers).
+- `POST /api/calls` accepts an optional `prompt` field: a caller-supplied
+  system prompt for that call. It REPLACES the built-in voice-assistant
+  system prompt (it does not combine with it); omit it (or send null) to use
+  the default. Capped at 8000 characters.

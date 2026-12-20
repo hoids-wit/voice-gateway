@@ -193,6 +193,44 @@ public class CallsControllerTests
         Assert.Equal(502, badGateway.StatusCode);
     }
 
+
+    [Fact]
+    public async Task StartCall_WithPrompt_ReturnsAcceptedAndStartsCall()
+    {
+        var (controller, telephony) = CreateController(ConfiguredOptions());
+
+        var result = await controller.StartCall(
+            new StartCallRequest("+15551234567", Prompt: "You are a helpful assistant."), default);
+
+        var accepted = Assert.IsType<AcceptedResult>(result);
+        Assert.Equal(202, accepted.StatusCode);
+        Assert.Single(telephony.Started);
+    }
+
+    [Fact]
+    public async Task StartCall_PromptTooLong_ReturnsBadRequest()
+    {
+        var (controller, telephony) = CreateController(ConfiguredOptions());
+
+        var result = await controller.StartCall(
+            new StartCallRequest("+15551234567", Prompt: new string('x', 8001)), default);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Empty(telephony.Started);
+    }
+
+    [Fact]
+    public async Task StartCall_PromptAtMaxLength_IsAccepted()
+    {
+        var (controller, telephony) = CreateController(ConfiguredOptions());
+
+        var result = await controller.StartCall(
+            new StartCallRequest("+15551234567", Prompt: new string('x', 8000)), default);
+
+        var accepted = Assert.IsType<AcceptedResult>(result);
+        Assert.Equal(202, accepted.StatusCode);
+        Assert.Single(telephony.Started);
+    }
     // -----------------------------------------------------------------------
     // Listing / steer / hangup
     // -----------------------------------------------------------------------
@@ -274,6 +312,10 @@ public class CallsControllerTests
 
         public IAsyncEnumerable<string> StreamChatCompletionAsync(
             string userText, IReadOnlyList<ChatMessage>? history, CancellationToken ct = default)
+            => AsyncEnumerableEmpty();
+
+        public IAsyncEnumerable<string> StreamChatCompletionAsync(
+            string userText, IReadOnlyList<ChatMessage>? history, string? systemPrompt, CancellationToken ct = default)
             => AsyncEnumerableEmpty();
 
         private static async IAsyncEnumerable<string> AsyncEnumerableEmpty()
