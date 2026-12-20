@@ -89,9 +89,17 @@ public sealed class TwilioMediaStreamHandler
             // until the 'start' frame presents a valid one-time token in its
             // customParameters. Enforce a deadline so unauthenticated sockets
             // cannot linger: close with 1008 if no valid 'start' arrives in
-            // time. (Twilio sends 'start' immediately after the handshake.)
+            // time. (Twilio sends 'connected' then 'start' immediately after
+            // the handshake.)
+            //
+            // IMPORTANT: the start deadline token is used ONLY while awaiting
+            // authentication. Once authenticated we switch to the plain
+            // request token for all subsequent frames. Reusing the (possibly
+            // cancelled) start-deadline token after auth would make the next
+            // ReceiveAsync throw immediately and tear down a healthy stream.
             using var startCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             startCts.CancelAfter(StartTimeout);
+            var awaitingStart = true;
 
             while (socket.State == WebSocketState.Open
                 && !cancellationToken.IsCancellationRequested)
@@ -99,10 +107,11 @@ public sealed class TwilioMediaStreamHandler
                 string? message;
                 try
                 {
-                    message = await ReceiveTextAsync(socket, startCts.Token)
+                    var receiveToken = awaitingStart ? startCts.Token : cancellationToken;
+                    message = await ReceiveTextAsync(socket, receiveToken)
                         .ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                catch (OperationCanceledException) when (awaitingStart && !cancellationToken.IsCancellationRequested)
                 {
                     // Start deadline elapsed without a valid 'start' frame.
                     _logger.LogWarning(
@@ -123,11 +132,12 @@ public sealed class TwilioMediaStreamHandler
                     break; // 'stop' event: the media stream is over.
                 }
 
-                // Once authenticated, drop the start deadline: subsequent
-                // frames are read until the call ends or the socket closes.
+                // Once authenticated, stop using the start-deadline token;
+                // subsequent frames are read until the call ends or the
+                // socket closes. (Do NOT cancel startCts and keep using it.)
                 if (_authenticated)
                 {
-                    startCts.Cancel();
+                    awaitingStart = false;
                 }
             }
         }
