@@ -90,7 +90,7 @@ app.UseWebSockets();
 // ---------------------------------------------------------------------------
 // Endpoint mapping
 // ---------------------------------------------------------------------------
-app.MapControllers();               // AcsEventsController, TwimlController, TwilioMediaController, CallsController
+app.MapControllers();               // TwimlController, TwilioMediaController, CallsController, MessagesController, LegalPagesController
 app.MapHub<CallHub>("/callhub");    // SignalR hub for call audio streaming
 app.MapHealthChecks("/healthz");    // Liveness probe for Kubernetes
 
