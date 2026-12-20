@@ -33,9 +33,18 @@ public sealed class TwilioMediaStreamHandler
     // previous sample across frames).
     private readonly MulawConverter _inboundConverter = new();
 
+    // How long to wait for a valid 'start' frame before rejecting the socket.
+    // Twilio sends 'start' immediately after the handshake; anything slower
+    // (or nothing at all) is treated as an unauthorized or broken connection.
+    private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(10);
+
     private string? _callSid;
     private string? _streamSid;
     private WebSocket? _socket;
+
+    // True once the 'start' frame has been authenticated via customParameters.
+    // Media frames arriving before authentication are dropped.
+    private bool _authenticated;
 
     /// <summary>Raised with canonical-format audio decoded from Twilio media frames.</summary>
     public event EventHandler<Abstractions.TelephonyAudioEventArgs>? AudioReceived;
@@ -76,11 +85,34 @@ public sealed class TwilioMediaStreamHandler
 
         try
         {
+            // The socket is accepted at the HTTP layer, but it is NOT trusted
+            // until the 'start' frame presents a valid one-time token in its
+            // customParameters. Enforce a deadline so unauthenticated sockets
+            // cannot linger: close with 1008 if no valid 'start' arrives in
+            // time. (Twilio sends 'start' immediately after the handshake.)
+            using var startCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            startCts.CancelAfter(StartTimeout);
+
             while (socket.State == WebSocketState.Open
                 && !cancellationToken.IsCancellationRequested)
             {
-                var message = await ReceiveTextAsync(socket, cancellationToken)
-                    .ConfigureAwait(false);
+                string? message;
+                try
+                {
+                    message = await ReceiveTextAsync(socket, startCts.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Start deadline elapsed without a valid 'start' frame.
+                    _logger.LogWarning(
+                        "Media stream rejected: no valid 'start' frame within {Timeout}s; closing.",
+                        StartTimeout.TotalSeconds);
+                    await CloseSocketAsync(socket, WebSocketCloseStatus.PolicyViolation,
+                        "unauthenticated media stream").ConfigureAwait(false);
+                    break;
+                }
+
                 if (message is null)
                 {
                     break; // Socket closed by peer.
@@ -89,6 +121,13 @@ public sealed class TwilioMediaStreamHandler
                 if (!ProcessMessage(message))
                 {
                     break; // 'stop' event: the media stream is over.
+                }
+
+                // Once authenticated, drop the start deadline: subsequent
+                // frames are read until the call ends or the socket closes.
+                if (_authenticated)
+                {
+                    startCts.Cancel();
                 }
             }
         }
@@ -104,6 +143,27 @@ public sealed class TwilioMediaStreamHandler
         finally
         {
             await TeardownAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Best-effort WebSocket close. Swallows errors: the peer may already be
+    /// gone, and teardown must not throw.
+    /// </summary>
+    private async Task CloseSocketAsync(
+        WebSocket socket, WebSocketCloseStatus status, string description)
+    {
+        try
+        {
+            if (socket.State == WebSocketState.Open || socket.State == WebSocketState.CloseReceived)
+            {
+                await socket.CloseAsync(status, description, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Error closing media stream WebSocket.");
         }
     }
 
@@ -159,14 +219,17 @@ public sealed class TwilioMediaStreamHandler
 
     private void HandleStart(JsonElement root)
     {
-        if (root.TryGetProperty("start", out var start)
-            && start.TryGetProperty("streamSid", out var streamSid))
+        if (!root.TryGetProperty("start", out var start))
+        {
+            return;
+        }
+
+        if (start.TryGetProperty("streamSid", out var streamSid))
         {
             _streamSid = streamSid.GetString();
         }
 
-        if (root.TryGetProperty("start", out var startCall)
-            && startCall.TryGetProperty("callSid", out var callSid))
+        if (start.TryGetProperty("callSid", out var callSid))
         {
             _callSid = callSid.GetString();
         }
@@ -174,8 +237,26 @@ public sealed class TwilioMediaStreamHandler
         if (string.IsNullOrEmpty(_callSid))
         {
             _logger.LogWarning("'start' message without a callSid; cannot correlate audio.");
+            _ = RejectSocketAsync("start frame without callSid");
             return;
         }
+
+        // --- Authenticate via the one-time token in customParameters --------
+        // Twilio delivers the <Parameter> values we embedded in the TwiML
+        // <Stream> element here, as start.customParameters. The token was
+        // issued when the call was placed and is single-use; anything else
+        // (missing, wrong, replayed) is rejected and the socket closed.
+        var token = ExtractCustomParameter(start, "token");
+        if (!_provider.ValidateMediaToken(_callSid, token))
+        {
+            _logger.LogWarning(
+                "Media stream rejected: invalid or missing token for call {CallSid}.",
+                _callSid);
+            _ = RejectSocketAsync("invalid media stream token");
+            return;
+        }
+
+        _authenticated = true;
 
         _logger.LogInformation(
             "Media stream started for call {CallSid} (stream {StreamSid}).",
@@ -193,8 +274,54 @@ public sealed class TwilioMediaStreamHandler
         });
     }
 
+    /// <summary>
+    /// Reads a value from the 'start' frame's customParameters object
+    /// (e.g. {"token":"..."}). Returns null when absent.
+    /// </summary>
+    private static string? ExtractCustomParameter(JsonElement start, string name)
+    {
+        if (start.TryGetProperty("customParameters", out var custom)
+            && custom.ValueKind == JsonValueKind.Object
+            && custom.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String)
+        {
+            return value.GetString();
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Closes the socket with policy violation (1008) after an auth failure.
+    /// Fire-and-forget: the caller returns to the receive loop, which will
+    /// observe the closed socket and tear down.
+    /// </summary>
+    private async Task RejectSocketAsync(string reason)
+    {
+        if (_socket is { State: WebSocketState.Open or WebSocketState.CloseReceived })
+        {
+            try
+            {
+                await _socket.CloseAsync(
+                    WebSocketCloseStatus.PolicyViolation, reason, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Error closing rejected media stream socket.");
+            }
+        }
+    }
+
     private void HandleMedia(JsonElement root)
     {
+        // Drop media from unauthenticated sockets: the 'start' frame must
+        // have presented a valid token before any audio is processed.
+        if (!_authenticated)
+        {
+            return;
+        }
+
         if (string.IsNullOrEmpty(_callSid)
             || !root.TryGetProperty("media", out var media)
             || media.ValueKind != JsonValueKind.String)

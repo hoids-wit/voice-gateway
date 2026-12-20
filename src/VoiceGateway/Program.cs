@@ -97,6 +97,12 @@ app.MapHealthChecks("/healthz");    // Liveness probe for Kubernetes
 // OpenAPI document (the control API surface). Served at /openapi/v1.json.
 app.MapOpenApi();
 
+// Concurrent open Media Streams sockets (authenticated or not). Bounds the
+// blast radius of unauthenticated connection attempts; each idle socket is
+// closed by the handler's start-frame timeout.
+var openMediaSockets = 0;
+const int MaxConcurrentMediaSockets = 32;
+
 // Twilio Media Streams WebSocket endpoint. Twilio connects here when the
 // TwiML <Connect><Stream> executes. Both '/twilio/media' (the path derived
 // from TwilioOptions.MediaStreamUrl) and '/api/twilio/media' are mapped so
@@ -116,33 +122,39 @@ void MapTwilioMediaStream(string path) =>
         var logger = context.RequestServices.GetRequiredService<ILoggerFactory>()
             .CreateLogger("TwilioMediaStream");
 
-        // One-time media-stream token + callSid from the query string. The
-        // token authenticates this connection (Twilio sends no auth on Media
-        // Streams); HandleMediaStreamAsync validates and consumes it before
-        // accepting the stream.
-        var callSid = context.Request.Query["callSid"].FirstOrDefault();
-        var token = context.Request.Query["token"].FirstOrDefault();
-
-        // Validate BEFORE accepting the WebSocket so unauthorized connections
-        // are rejected at the handshake, not after upgrade.
-        if (!provider.ValidateMediaToken(callSid ?? string.Empty, token))
+        // NOTE: authentication is NOT done at the HTTP handshake. Twilio Media
+        // Streams strips query strings from the <Stream> URL (error 31920), so
+        // a ?token= check here would reject every real Twilio connection.
+        // Instead the one-time token rides as a TwiML <Parameter> and is
+        // validated from the 'start' frame's customParameters inside
+        // HandleMediaStreamAsync, which closes unauthenticated sockets with
+        // 1008 and drops their media.
+        //
+        // Basic DoS guard: cap concurrent open media sockets so unauthenticated
+        // connections cannot accumulate (each is closed within ~10s if it never
+        // presents a valid 'start').
+        if (Interlocked.Increment(ref openMediaSockets) > MaxConcurrentMediaSockets)
         {
+            Interlocked.Decrement(ref openMediaSockets);
             logger.LogWarning(
-                "Rejected Twilio Media Streams WebSocket: invalid token for call {CallSid}.",
-                callSid ?? "unknown");
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await context.Response.WriteAsync("Unauthorized media stream.");
+                "Rejected Twilio Media Streams WebSocket: connection cap ({Max}) reached.",
+                MaxConcurrentMediaSockets);
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await context.Response.WriteAsync("Media stream capacity reached.");
             return;
         }
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        logger.LogInformation(
-            "Twilio Media Streams WebSocket accepted{CallSid}.",
-            callSid is null ? "" : $" for call {callSid}");
+        logger.LogInformation("Twilio Media Streams WebSocket accepted; awaiting 'start'.");
 
-        // Token already validated/consumed above; HandleMediaStreamAsync
-        // assumes the connection is authorized.
-        await provider.HandleMediaStreamAsync(socket, callSid, context.RequestAborted);
+        try
+        {
+            await provider.HandleMediaStreamAsync(socket, callSid: null, context.RequestAborted);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref openMediaSockets);
+        }
     });
 
 MapTwilioMediaStream("/twilio/media");
