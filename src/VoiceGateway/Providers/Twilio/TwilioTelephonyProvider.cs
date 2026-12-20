@@ -186,7 +186,52 @@ public class TwilioTelephonyProvider : ITelephonyProvider
         return true;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Sends an SMS from the gateway's Twilio number to <paramref name="toNumber"/>.
+    /// Returns the Twilio message SID. Twilio-specific: not part of
+    /// ITelephonyProvider (calls-only abstraction); the control API resolves
+    /// the concrete provider for messaging.
+    /// </summary>
+    public async Task<string> SendSmsAsync(string toNumber, string body, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(toNumber);
+        ArgumentException.ThrowIfNullOrEmpty(body);
+        ValidateCredentials();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"{TwilioApiBase}/Accounts/{_options.AccountSid}/Messages.json");
+        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["From"] = _options.PhoneNumber,
+            ["To"] = toNumber,
+            ["Body"] = body,
+        });
+
+        var client = CreateAuthenticatedClient();
+        using var response = await client
+            .SendAsync(request, ct)
+            .ConfigureAwait(false);
+
+        var responseBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Twilio SMS send failed ({(int)response.StatusCode}): {Truncate(responseBody, 500)}");
+        }
+
+        using var document = JsonDocument.Parse(responseBody);
+        if (!document.RootElement.TryGetProperty("sid", out var sidElement))
+        {
+            throw new InvalidOperationException(
+                $"Twilio SMS response did not contain a 'sid': {Truncate(responseBody, 200)}");
+        }
+
+        var messageSid = sidElement.GetString()!;
+        _logger.LogInformation(
+            "Sent SMS {MessageSid} to {ToNumber}.", messageSid, toNumber);
+        return messageSid;
+    }
+
     public async Task HangUpAsync(string callId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(callId);
