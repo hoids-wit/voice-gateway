@@ -73,6 +73,22 @@ public sealed class TelephonyCallEndedEventArgs : EventArgs
     public string? Reason { get; init; }
 }
 
+/// <summary>
+/// A conversation turn happened on a call (recognized caller speech or an
+/// assistant reply). Raised mid-call, as turns complete.
+/// </summary>
+public sealed class TelephonyTranscriptEventArgs : EventArgs
+{
+    /// <summary>Provider-assigned call id.</summary>
+    public required string CallId { get; init; }
+
+    /// <summary>Who spoke: "user" (recognized caller speech) or "assistant".</summary>
+    public required string Role { get; init; }
+
+    /// <summary>The recognized/synthesized text of the turn.</summary>
+    public required string Text { get; init; }
+}
+
 /// <summary>A call connected (outbound answered or inbound accepted).</summary>
 public sealed class TelephonyCallConnectedEventArgs : EventArgs
 {

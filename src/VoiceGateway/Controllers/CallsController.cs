@@ -144,6 +144,60 @@ public class CallsController : ControllerBase
     }
 
     /// <summary>
+    /// GET /api/calls/{callId}/transcript - the conversation so far (or the
+    /// full transcript of a recently finished call). Polling-friendly: works
+    /// mid-call and after hangup.
+    /// </summary>
+    [HttpGet("{callId}/transcript")]
+    public IActionResult GetTranscript(string callId)
+    {
+        if (!TryAuthorize())
+        {
+            return Unauthorized();
+        }
+
+        var turns = _orchestrator.GetTranscriptSoFar(callId);
+        var archived = _orchestrator.GetCompletedCall(callId);
+
+        return Ok(new
+        {
+            callId,
+            status = archived is null ? "active" : "completed",
+            destination = archived?.DestinationNumber,
+            endedUtc = archived?.EndedUtc,
+            turns = turns.Select(t => new { role = t.Role, text = t.Text }),
+        });
+    }
+
+    /// <summary>
+    /// GET /api/calls/recent - recently finished calls (newest first), with
+    /// transcripts. Lets an operator see what was said on calls they did not
+    /// place from this process (e.g. after a gateway restart window).
+    /// </summary>
+    [HttpGet("recent")]
+    public IActionResult RecentCalls()
+    {
+        if (!TryAuthorize())
+        {
+            return Unauthorized();
+        }
+
+        var records = _orchestrator.GetRecentCompletedCalls();
+        return Ok(new
+        {
+            count = records.Count,
+            calls = records.Select(r => new
+            {
+                callId = r.CallId,
+                destination = r.DestinationNumber,
+                endedUtc = r.EndedUtc,
+                reason = r.Reason,
+                turns = r.Transcript.Select(t => new { role = t.Role, text = t.Text }),
+            }),
+        });
+    }
+
+    /// <summary>
     /// Validates the bearer token against the configured API key using a
     /// constant-time comparison. Returns false (and logs) when the API is
     /// disabled (no key configured) or the token is missing/wrong.
