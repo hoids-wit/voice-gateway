@@ -139,7 +139,9 @@ public class AzureOpenAIService : ILlmService
             return endpoint;
         }
 
-        return $"{endpoint}/openai/deployments/{_options.OpenAIDeployment}/chat/completions";
+        var deployment = Uri.EscapeDataString(_options.OpenAIDeployment);
+        var version = Uri.EscapeDataString(_options.ApiVersion);
+        return $"{endpoint}/openai/deployments/{deployment}/chat/completions?api-version={version}";
     }
 
     private void ValidateConfiguration()
@@ -225,7 +227,13 @@ public class AzureOpenAIService : ILlmService
                 $"Azure OpenAI stream error: {error.ToJsonString()}");
         }
 
-        var content = node?["choices"]?.AsArray()[0]?["delta"]?["content"]?.GetValue<string>();
+        // Azure may send prompt-filter metadata or usage before/after the text.
+        if (node?["choices"] is not JsonArray { Count: > 0 } choices)
+        {
+            return null;
+        }
+
+        var content = choices[0]?["delta"]?["content"]?.GetValue<string>();
         return string.IsNullOrEmpty(content) ? null : content;
     }
 

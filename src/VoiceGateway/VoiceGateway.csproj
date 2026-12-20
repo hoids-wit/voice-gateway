@@ -17,6 +17,7 @@
     <PackageReference Include="Microsoft.CognitiveServices.Speech" Version="1.46.0" />
     <!-- OpenAPI document generation for the control API (/openapi/v1.json). -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.0" />
+    <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
   </ItemGroup>
 
   <ItemGroup>
