@@ -334,7 +334,9 @@ public sealed class TwilioMediaStreamHandler
 
         if (string.IsNullOrEmpty(_callSid)
             || !root.TryGetProperty("media", out var media)
-            || media.ValueKind != JsonValueKind.String)
+            || media.ValueKind != JsonValueKind.Object
+            || !media.TryGetProperty("payload", out var payload)
+            || payload.ValueKind != JsonValueKind.String)
         {
             return;
         }
@@ -342,7 +344,7 @@ public sealed class TwilioMediaStreamHandler
         byte[] muLaw;
         try
         {
-            var base64 = media.GetString();
+            var base64 = payload.GetString();
             muLaw = string.IsNullOrEmpty(base64) ? [] : Convert.FromBase64String(base64);
         }
         catch (FormatException)
