@@ -66,8 +66,14 @@ public class TwimlController : ControllerBase
             _logger.LogWarning(
                 "Rejected TwiML request: invalid or missing X-Twilio-Signature for {Url}.",
                 requestUrl);
-            return StatusCode(StatusCodes.Status403Forbidden,
-                "Invalid Twilio request signature.");
+            // ObjectResult with an explicit content type: the [Produces] attribute
+            // would otherwise make MVC try to format the error string as XML and
+            // fail with 406 (no XML formatter for a plain string).
+            return new ObjectResult("Invalid Twilio request signature.")
+            {
+                StatusCode = StatusCodes.Status403Forbidden,
+                ContentTypes = { "text/plain" },
+            };
         }
 
         // --- Build the authenticated Media Stream URL ----------------------
@@ -82,8 +88,13 @@ public class TwimlController : ControllerBase
         {
             _logger.LogError(
                 "Cannot build TwiML: 'Twilio:MediaStreamUrl' (or PublicBaseUrl) is not configured.");
-            return StatusCode(StatusCodes.Status500InternalServerError,
-                "Twilio Media Streams is not configured.");
+            // Explicit content type for the same reason as the 403 above:
+            // [Produces] would make MVC fail to format a plain string as XML.
+            return new ObjectResult("Twilio Media Streams is not configured.")
+            {
+                StatusCode = StatusCodes.Status500InternalServerError,
+                ContentTypes = { "text/plain" },
+            };
         }
 
         var twiml = new XElement("Response",
