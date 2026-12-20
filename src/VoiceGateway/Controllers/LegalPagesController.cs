@@ -88,9 +88,9 @@ public class LegalPagesController : ControllerBase
     as text, conversation context and instructions to generate AI assistant
     responses.</li>
   </ul>
-  <p>We do not sell personal information or share mobile numbers or personal
-  information with third parties or affiliates for marketing or promotional
-  purposes. SMS opt-in data and consent are not shared with third parties
+  <p>We do not sell or share your SMS opt-in data or personal information
+  with third parties for marketing purposes. SMS opt-in data and consent
+  are not shared with third parties
   or affiliates, except messaging service providers acting on our behalf
   as necessary to deliver messages and honor opt-out requests. Those
   providers are not authorized by us to use SMS opt-in data or consent for
