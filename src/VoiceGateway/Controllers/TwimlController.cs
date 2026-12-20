@@ -76,13 +76,15 @@ public class TwimlController : ControllerBase
             };
         }
 
-        // --- Build the authenticated Media Stream URL ----------------------
-        // Twilio posts the callSid in the webhook form. Use it to fetch the
-        // one-time token generated when the call was placed, and embed both
-        // in the Stream URL so the media WebSocket can authenticate.
+        // --- Build the Media Stream element ---------------------------------
+        // Twilio Media Streams does NOT support query strings on the <Stream>
+        // URL (error 31920: they are stripped during the WebSocket handshake).
+        // The one-time token and callSid are therefore passed as nested
+        // <Parameter> elements, which Twilio delivers in the 'start' frame's
+        // customParameters. The media WebSocket handler validates the token
+        // from there before processing any audio.
         var callSid = parameters.TryGetValue("CallSid", out var sid) ? sid : null;
-        var streamUrl = _provider.BuildAuthenticatedMediaUrl(callSid ?? string.Empty)
-                        ?? _options.ResolveMediaStreamUrl();
+        var streamUrl = _options.ResolveMediaStreamUrl();
 
         if (string.IsNullOrWhiteSpace(streamUrl))
         {
@@ -97,10 +99,24 @@ public class TwimlController : ControllerBase
             };
         }
 
+        var stream = new XElement("Stream", new XAttribute("url", streamUrl));
+
+        // Embed the one-time token as a <Parameter> when we know the callSid.
+        // Without a token (e.g. unknown call) the stream is still opened but
+        // the handler will reject it at the 'start' frame.
+        if (!string.IsNullOrEmpty(callSid))
+        {
+            var token = _provider.GetMediaToken(callSid);
+            if (!string.IsNullOrEmpty(token))
+            {
+                stream.Add(new XElement("Parameter",
+                    new XAttribute("name", "token"),
+                    new XAttribute("value", token)));
+            }
+        }
+
         var twiml = new XElement("Response",
-            new XElement("Connect",
-                new XElement("Stream",
-                    new XAttribute("url", streamUrl))));
+            new XElement("Connect", stream));
 
         _logger.LogInformation(
             "Serving TwiML with media stream for call {CallSid}.",
