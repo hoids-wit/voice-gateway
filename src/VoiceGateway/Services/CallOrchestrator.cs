@@ -141,10 +141,15 @@ public sealed class CallOrchestrator : IAsyncDisposable
     /// Starts an outbound call through the provider. The call lifecycle
     /// (connect / audio / hangup) is then driven entirely by provider events.
     /// </summary>
-    public async Task<string> StartCallAsync(string destinationNumber, CancellationToken ct = default)
+    public async Task<string> StartCallAsync(
+        string destinationNumber,
+        string? systemPrompt = null,
+        CancellationToken ct = default)
     {
         _logger.LogInformation(
-            "Starting outbound call to {DestinationNumber}.", destinationNumber);
+            "Starting outbound call to {DestinationNumber}{PromptSuffix}.",
+            destinationNumber,
+            string.IsNullOrWhiteSpace(systemPrompt) ? "" : " (custom system prompt)");
         var callId = await _telephony.StartCallAsync(destinationNumber, ct);
 
         // Pre-create the call state so the destination number is known even
@@ -153,6 +158,7 @@ public sealed class CallOrchestrator : IAsyncDisposable
         {
             CallId = id,
             DestinationNumber = destinationNumber,
+            SystemPrompt = systemPrompt,
         });
 
         return callId;
@@ -412,10 +418,11 @@ public sealed class CallOrchestrator : IAsyncDisposable
     /// </summary>
     private async Task ProcessTurnAsync(CallState state, string userText)
     {
-        // LLM: stream Luna's response with conversation history.
+        // LLM: stream Luna's response with conversation history and the
+        // call's system prompt (null = the built-in voice-assistant prompt).
         var response = new StringBuilder();
         await foreach (var delta in _llm.StreamChatCompletionAsync(
-                userText, state.History, state.Cts.Token))
+                userText, state.History, state.SystemPrompt, state.Cts.Token))
         {
             _logger.LogDebug(
                 "Call {CallId}: LLM delta '{Delta}'.",
@@ -521,6 +528,13 @@ public sealed class CallOrchestrator : IAsyncDisposable
 
         /// <summary>Destination number (E.164) for outbound calls.</summary>
         public string DestinationNumber { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Caller-supplied system prompt for this call (replace semantics).
+        /// Null or whitespace means the LLM service's built-in
+        /// voice-assistant prompt is used.
+        /// </summary>
+        public string? SystemPrompt { get; init; }
 
         public Channel<byte[]> InboundAudio { get; } =
             Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions

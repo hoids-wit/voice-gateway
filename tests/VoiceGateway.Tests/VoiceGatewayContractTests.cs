@@ -106,23 +106,116 @@ public class VoiceGatewayContractTests
         Assert.Equal("Hi", await CompleteAsync(http));
     }
 
+    // -----------------------------------------------------------------------
+    // System prompt: replace semantics
+    // -----------------------------------------------------------------------
+
+    /// <summary>Extracts the system message content from a captured request body.</summary>
+    private static string? SystemMessageOf(OfflineHttp http)
+    {
+        Assert.NotNull(http.RequestBody);
+        using var doc = JsonDocument.Parse(http.RequestBody!);
+        var messages = doc.RootElement.GetProperty("messages");
+        foreach (var message in messages.EnumerateArray())
+        {
+            if (message.GetProperty("role").GetString() == "system")
+            {
+                return message.GetProperty("content").GetString();
+            }
+        }
+        return null;
+    }
+
+    [Fact]
+    public async Task CustomSystemPrompt_ReplacesBuiltInPrompt()
+    {
+        var http = new OfflineHttp();
+        var service = new AzureOpenAIService(Options.Create(new AzureOptions
+        {
+            OpenAIEndpoint = "https://example.invalid/",
+            OpenAIDeployment = "test-deployment",
+            OpenAIKey = "in-memory-only",
+            ApiVersion = "2024-10-21"
+        }), http, NullLogger<AzureOpenAIService>.Instance);
+
+        await foreach (var _ in service.StreamChatCompletionAsync(
+            "hello", history: null, systemPrompt: "You are a pirate."))
+        {
+            // drain
+        }
+
+        Assert.Equal("You are a pirate.", SystemMessageOf(http));
+    }
+
+    [Fact]
+    public async Task NullSystemPrompt_UsesBuiltInVoiceAssistantPrompt()
+    {
+        var http = new OfflineHttp();
+        var service = new AzureOpenAIService(Options.Create(new AzureOptions
+        {
+            OpenAIEndpoint = "https://example.invalid/",
+            OpenAIDeployment = "test-deployment",
+            OpenAIKey = "in-memory-only",
+            ApiVersion = "2024-10-21"
+        }), http, NullLogger<AzureOpenAIService>.Instance);
+
+        await foreach (var _ in service.StreamChatCompletionAsync(
+            "hello", history: null, systemPrompt: null))
+        {
+            // drain
+        }
+
+        var system = SystemMessageOf(http);
+        Assert.NotNull(system);
+        Assert.Contains("Luna", system);
+        Assert.DoesNotContain("pirate", system);
+    }
+
+    [Fact]
+    public async Task WhitespaceSystemPrompt_FallsBackToBuiltInPrompt()
+    {
+        var http = new OfflineHttp();
+        var service = new AzureOpenAIService(Options.Create(new AzureOptions
+        {
+            OpenAIEndpoint = "https://example.invalid/",
+            OpenAIDeployment = "test-deployment",
+            OpenAIKey = "in-memory-only",
+            ApiVersion = "2024-10-21"
+        }), http, NullLogger<AzureOpenAIService>.Instance);
+
+        await foreach (var _ in service.StreamChatCompletionAsync(
+            "hello", history: null, systemPrompt: "   "))
+        {
+            // drain
+        }
+
+        var system = SystemMessageOf(http);
+        Assert.NotNull(system);
+        Assert.Contains("Luna", system);
+    }
+
     private sealed class OfflineHttp : HttpMessageHandler, IHttpClientFactory
     {
         public bool SendMetadata { get; init; }
         public Uri? RequestUri { get; private set; }
+        public string? RequestBody { get; private set; }
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             RequestUri = request.RequestUri;
+            if (request.Content is not null)
+            {
+                RequestBody = await request.Content.ReadAsStringAsync(cancellationToken);
+            }
             var metadata = SendMetadata ? "data: {\"prompt_filter_results\":[],\"choices\":[]}\n\n" : "";
             var body = metadata + "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n" +
                 "data: [DONE]\n\n";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(body, Encoding.UTF8, "text/event-stream")
-            });
+            };
         }
     }
 

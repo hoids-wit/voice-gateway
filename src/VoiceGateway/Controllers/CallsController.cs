@@ -70,10 +70,24 @@ public class CallsController : ControllerBase
                 new { error = $"Maximum concurrent calls ({_options.MaxConcurrentCalls}) reached." });
         }
 
+        // Optional per-call system prompt (replace semantics). Capped to
+        // keep request payloads sane; the prompt is sent to the LLM as the
+        // system message for every turn of this call.
+        const int MaxPromptLength = 8000;
+        if (request.Prompt is { Length: > MaxPromptLength })
+        {
+            return BadRequest(new
+            {
+                error = $"'prompt' exceeds {MaxPromptLength} characters.",
+            });
+        }
+
         try
         {
-            var callId = await _orchestrator.StartCallAsync(request.Number, ct);
-            _logger.LogInformation("Control API started call {CallId} to {Number}.", callId, request.Number);
+            var callId = await _orchestrator.StartCallAsync(request.Number, request.Prompt, ct);
+            _logger.LogInformation("Control API started call {CallId} to {Number}{PromptSuffix}.",
+                callId, request.Number,
+                string.IsNullOrWhiteSpace(request.Prompt) ? "" : " (with custom prompt)");
             return Accepted(new { callId, status = "starting", destination = request.Number });
         }
         catch (Exception ex)
@@ -233,7 +247,7 @@ public class CallsController : ControllerBase
 }
 
 /// <summary>Request body for POST /api/calls.</summary>
-public record StartCallRequest(string? Number);
+public record StartCallRequest(string? Number, string? Prompt = null);
 
 /// <summary>Request body for POST /api/calls/{callId}/message.</summary>
 public record SteerCallRequest(string? Message);
